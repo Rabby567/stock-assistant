@@ -1,0 +1,1171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stock Assistant - Batch Processor</title>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .gradient-bg {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        .card-gradient {
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+        }
+        .soft-shadow {
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.08);
+        }
+        .step-active {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+        .step-completed {
+            background: #10b981;
+            color: white;
+        }
+        .step-inactive {
+            background: #e5e7eb;
+            color: #6b7280;
+        }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // Utility Functions
+        const formatDate = () => {
+            const now = new Date();
+            return now.toISOString().slice(0, 10).replace(/-/g, '');
+        };
+
+        const getFileExtension = (filename) => {
+            return filename.split('.').pop().toLowerCase();
+        };
+
+        const isTemplateFile = (filename) => {
+            const ext = getFileExtension(filename);
+            return ['psd', 'ai', 'indd'].includes(ext);
+        };
+
+        // Main App Component
+        function StockAssistant() {
+            const [currentStep, setCurrentStep] = useState(1);
+            const [uploadedFiles, setUploadedFiles] = useState([]);
+            const [folderStructure, setFolderStructure] = useState([]);
+            const [batchNumber, setBatchNumber] = useState('01');
+            const [renamedStructure, setRenamedStructure] = useState([]);
+            const [metadataItems, setMetadataItems] = useState([]);
+            const [validationData, setValidationData] = useState([]);
+            const [showOnlyErrors, setShowOnlyErrors] = useState(false);
+
+            const steps = [
+                { num: 1, title: 'Upload Batch', icon: '📁' },
+                { num: 2, title: 'Review Structure', icon: '🔍' },
+                { num: 3, title: 'Rename Files', icon: '✏️' },
+                { num: 4, title: 'Metadata Entry', icon: '📝' },
+                { num: 5, title: 'Validation', icon: '✅' },
+                { num: 6, title: 'Export', icon: '📦' }
+            ];
+
+            return (
+                <div className="min-h-screen flex flex-col">
+                    {/* Top Navigation */}
+                    <TopNavigation />
+
+                    <div className="flex flex-1">
+                        {/* Sidebar */}
+                        <Sidebar 
+                            steps={steps} 
+                            currentStep={currentStep} 
+                            onStepClick={setCurrentStep}
+                        />
+
+                        {/* Main Content */}
+                        <main className="flex-1 p-8 ml-64">
+                            <div className="max-w-7xl mx-auto">
+                                {currentStep === 1 && (
+                                    <Step1Upload 
+                                        uploadedFiles={uploadedFiles}
+                                        setUploadedFiles={setUploadedFiles}
+                                        setFolderStructure={setFolderStructure}
+                                        onNext={() => setCurrentStep(2)}
+                                    />
+                                )}
+                                {currentStep === 2 && (
+                                    <Step2Review 
+                                        folderStructure={folderStructure}
+                                        onNext={() => setCurrentStep(3)}
+                                        onBack={() => setCurrentStep(1)}
+                                    />
+                                )}
+                                {currentStep === 3 && (
+                                    <Step3Rename 
+                                        folderStructure={folderStructure}
+                                        batchNumber={batchNumber}
+                                        setBatchNumber={setBatchNumber}
+                                        setRenamedStructure={setRenamedStructure}
+                                        onNext={() => setCurrentStep(4)}
+                                        onBack={() => setCurrentStep(2)}
+                                    />
+                                )}
+                                {currentStep === 4 && (
+                                    <Step4Metadata 
+                                        renamedStructure={renamedStructure}
+                                        folderStructure={folderStructure}
+                                        setMetadataItems={setMetadataItems}
+                                        onNext={() => setCurrentStep(5)}
+                                        onBack={() => setCurrentStep(3)}
+                                    />
+                                )}
+                                {currentStep === 5 && (
+                                    <Step5Validation 
+                                        metadataItems={metadataItems}
+                                        setValidationData={setValidationData}
+                                        showOnlyErrors={showOnlyErrors}
+                                        setShowOnlyErrors={setShowOnlyErrors}
+                                        onNext={() => setCurrentStep(6)}
+                                        onBack={() => setCurrentStep(4)}
+                                    />
+                                )}
+                                {currentStep === 6 && (
+                                    <Step6Export 
+                                        validationData={validationData}
+                                        renamedStructure={renamedStructure}
+                                        uploadedFiles={uploadedFiles}
+                                        onBack={() => setCurrentStep(5)}
+                                    />
+                                )}
+                            </div>
+                        </main>
+                    </div>
+                </div>
+            );
+        }
+
+        // Top Navigation Component
+        function TopNavigation() {
+            return (
+                <nav className="gradient-bg text-white shadow-lg sticky top-0 z-50">
+                    <div className="px-8 py-4 flex items-center justify-between">
+                        <div className="flex items-center space-x-8">
+                            <h1 className="text-2xl font-bold">Stock Assistant</h1>
+                            <div className="flex space-x-6">
+                                <button className="hover:bg-white/10 px-4 py-2 rounded-lg transition">Creator</button>
+                                <button className="hover:bg-white/10 px-4 py-2 rounded-lg transition">Background Remover</button>
+                                <button className="hover:bg-white/10 px-4 py-2 rounded-lg transition">Grayscale</button>
+                            </div>
+                        </div>
+                        <div className="flex items-center space-x-4">
+                            <button className="bg-white text-purple-600 px-6 py-2 rounded-lg font-semibold hover:bg-purple-50 transition">
+                                Batch Processor
+                            </button>
+                            <button className="hover:bg-white/10 px-4 py-2 rounded-lg transition">Profile</button>
+                            <button className="hover:bg-white/10 px-4 py-2 rounded-lg transition">Logout</button>
+                        </div>
+                    </div>
+                </nav>
+            );
+        }
+
+        // Sidebar Component
+        function Sidebar({ steps, currentStep, onStepClick }) {
+            return (
+                <aside className="w-64 bg-white shadow-lg fixed left-0 top-16 bottom-0 overflow-y-auto">
+                    <div className="p-6">
+                        <h2 className="text-lg font-semibold text-gray-700 mb-6">Batch Processing Steps</h2>
+                        <div className="space-y-3">
+                            {steps.map((step) => (
+                                <button
+                                    key={step.num}
+                                    onClick={() => onStepClick(step.num)}
+                                    className={`w-full text-left p-4 rounded-xl transition-all ${
+                                        step.num === currentStep
+                                            ? 'step-active soft-shadow'
+                                            : step.num < currentStep
+                                            ? 'step-completed'
+                                            : 'step-inactive hover:bg-gray-100'
+                                    }`}
+                                >
+                                    <div className="flex items-center space-x-3">
+                                        <span className="text-2xl">{step.icon}</span>
+                                        <div>
+                                            <div className="font-semibold">Step {step.num}</div>
+                                            <div className="text-sm opacity-90">{step.title}</div>
+                                        </div>
+                                    </div>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                </aside>
+            );
+        }
+
+        // Step 1: Upload Component
+        function Step1Upload({ uploadedFiles, setUploadedFiles, setFolderStructure, onNext }) {
+            const fileInputRef = useRef(null);
+            const [isDragging, setIsDragging] = useState(false);
+
+            const handleFileSelect = async (files) => {
+                const fileList = Array.from(files);
+                setUploadedFiles(fileList);
+                
+                // Process folder structure
+                const structure = processFolderStructure(fileList);
+                setFolderStructure(structure);
+            };
+
+            const processFolderStructure = (files) => {
+                const folders = {};
+                
+                files.forEach(file => {
+                    const pathParts = file.webkitRelativePath.split('/');
+                    if (pathParts.length > 1) {
+                        const folderName = pathParts[1];
+                        if (!folders[folderName]) {
+                            folders[folderName] = {
+                                name: folderName,
+                                files: []
+                            };
+                        }
+                        folders[folderName].files.push(file);
+                    }
+                });
+                
+                return Object.values(folders);
+            };
+
+            const handleDrop = (e) => {
+                e.preventDefault();
+                setIsDragging(false);
+                
+                const items = e.dataTransfer.items;
+                const files = [];
+                
+                for (let i = 0; i < items.length; i++) {
+                    const item = items[i].webkitGetAsEntry();
+                    if (item) {
+                        traverseFileTree(item, files);
+                    }
+                }
+                
+                setTimeout(() => {
+                    if (files.length > 0) {
+                        handleFileSelect(files);
+                    }
+                }, 500);
+            };
+
+            const traverseFileTree = (item, files, path = '') => {
+                if (item.isFile) {
+                    item.file(file => {
+                        file.webkitRelativePath = path + file.name;
+                        files.push(file);
+                    });
+                } else if (item.isDirectory) {
+                    const dirReader = item.createReader();
+                    dirReader.readEntries(entries => {
+                        for (let entry of entries) {
+                            traverseFileTree(entry, files, path + item.name + '/');
+                        }
+                    });
+                }
+            };
+
+            const totalFiles = uploadedFiles.length;
+
+            return (
+                <div className="space-y-6">
+                    <div>
+                        <h2 className="text-3xl font-bold text-gray-800 mb-2">Upload Batch Folder</h2>
+                        <p className="text-gray-600">Select or drag and drop your parent folder containing template items</p>
+                    </div>
+
+                    <div className="bg-white rounded-2xl p-8 soft-shadow">
+                        <div
+                            onDrop={handleDrop}
+                            onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+                            onDragLeave={() => setIsDragging(false)}
+                            className={`border-3 border-dashed rounded-xl p-12 text-center transition-all ${
+                                isDragging ? 'border-purple-500 bg-purple-50' : 'border-gray-300 bg-gray-50'
+                            }`}
+                        >
+                            <div className="text-6xl mb-4">📁</div>
+                            <h3 className="text-xl font-semibold text-gray-700 mb-2">
+                                Drag & Drop Folder Here
+                            </h3>
+                            <p className="text-gray-500 mb-4">or</p>
+                            <input
+                                ref={fileInputRef}
+                                type="file"
+                                webkitdirectory="true"
+                                directory="true"
+                                multiple
+                                onChange={(e) => handleFileSelect(e.target.files)}
+                                className="hidden"
+                            />
+                            <button
+                                onClick={() => fileInputRef.current?.click()}
+                                className="gradient-bg text-white px-8 py-3 rounded-lg font-semibold hover:opacity-90 transition"
+                            >
+                                Browse Folder
+                            </button>
+                        </div>
+
+                        {totalFiles > 0 && (
+                            <div className="mt-8">
+                                <div className="flex justify-between items-center mb-4">
+                                    <div>
+                                        <h4 className="text-lg font-semibold text-gray-800">
+                                            Uploaded Successfully
+                                        </h4>
+                                        <p className="text-gray-600">
+                                            Total files detected: <span className="font-bold text-purple-600">{totalFiles}</span>
+                                        </p>
+                                        <p className="text-gray-600">
+                                            Item folders: <span className="font-bold text-purple-600">{setFolderStructure.length || Object.keys(uploadedFiles.reduce((acc, f) => {
+                                                const folder = f.webkitRelativePath.split('/')[1];
+                                                acc[folder] = true;
+                                                return acc;
+                                            }, {})).length}</span>
+                                        </p>
+                                    </div>
+                                    <button
+                                        onClick={() => {
+                                            setUploadedFiles([]);
+                                            setFolderStructure([]);
+                                        }}
+                                        className="text-red-600 hover:bg-red-50 px-4 py-2 rounded-lg transition"
+                                    >
+                                        Clear All
+                                    </button>
+                                </div>
+
+                                <div className="bg-green-50 border border-green-200 rounded-lg p-4">
+                                    <div className="flex items-center space-x-2 text-green-700">
+                                        <span className="text-2xl">✓</span>
+                                        <span className="font-semibold">Folder structure preserved in memory</span>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
+                    {totalFiles > 0 && (
+                        <div className="flex justify-end">
+                            <button
+                                onClick={onNext}
+                                className="gradient-bg text-white px-8 py-3 rounded-lg font-semibold hover:opacity-90 transition"
+                            >
+                                Continue to Review →
+                            </button>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        // Step 2: Review Structure Component
+        function Step2Review({ folderStructure, onNext, onBack }) {
+            const checkRequiredFiles = (folder) => {
+                const fileNames = folder.files.map(f => f.name.toLowerCase());
+                
+                const hasTemplate = folder.files.some(f => isTemplateFile(f.name));
+                const hasThumbnail = fileNames.some(n => n === 'thumbnail.jpg');
+                const hasPreview = fileNames.some(n => n === 'preview.jpg');
+                
+                return {
+                    hasTemplate,
+                    hasThumbnail,
+                    hasPreview,
+                    templateFile: folder.files.find(f => isTemplateFile(f.name))?.name || 'Not found'
+                };
+            };
+
+            return (
+                <div className="space-y-6">
+                    <div>
+                        <h2 className="text-3xl font-bold text-gray-800 mb-2">Review Folder Structure</h2>
+                        <p className="text-gray-600">Verify that all required files exist in each item folder</p>
+                    </div>
+
+                    <div className="bg-white rounded-2xl p-8 soft-shadow">
+                        <div className="mb-6">
+                            <h3 className="text-lg font-semibold text-gray-800 mb-2">Required Files per Folder:</h3>
+                            <ul className="list-disc list-inside text-gray-600 space-y-1">
+                                <li>One template file (.psd, .ai, or .indd)</li>
+                                <li>Thumbnail.jpg</li>
+                                <li>Preview.jpg</li>
+                            </ul>
+                        </div>
+
+                        <div className="overflow-x-auto">
+                            <table className="w-full">
+                                <thead className="bg-gray-50">
+                                    <tr>
+                                        <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Folder Name</th>
+                                        <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Template File</th>
+                                        <th className="px-6 py-3 text-center text-sm font-semibold text-gray-700">Thumbnail.jpg</th>
+                                        <th className="px-6 py-3 text-center text-sm font-semibold text-gray-700">Preview.jpg</th>
+                                        <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-200">
+                                    {folderStructure.map((folder, idx) => {
+                                        const check = checkRequiredFiles(folder);
+                                        const allValid = check.hasTemplate && check.hasThumbnail && check.hasPreview;
+                                        
+                                        return (
+                                            <tr key={idx} className="hover:bg-gray-50">
+                                                <td className="px-6 py-4 text-sm font-medium text-gray-800">{folder.name}</td>
+                                                <td className="px-6 py-4 text-sm text-gray-600">
+                                                    {check.hasTemplate ? (
+                                                        <span className="text-green-600">✓ {check.templateFile}</span>
+                                                    ) : (
+                                                        <span className="text-red-600">✗ Missing</span>
+                                                    )}
+                                                </td>
+                                                <td className="px-6 py-4 text-center text-sm">
+                                                    {check.hasThumbnail ? (
+                                                        <span className="text-green-600 text-xl">✓</span>
+                                                    ) : (
+                                                        <span className="text-red-600 text-xl">✗</span>
+                                                    )}
+                                                </td>
+                                                <td className="px-6 py-4 text-center text-sm">
+                                                    {check.hasPreview ? (
+                                                        <span className="text-green-600 text-xl">✓</span>
+                                                    ) : (
+                                                        <span className="text-red-600 text-xl">✗</span>
+                                                    )}
+                                                </td>
+                                                <td className="px-6 py-4 text-sm">
+                                                    {allValid ? (
+                                                        <span className="bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs font-semibold">
+                                                            Valid
+                                                        </span>
+                                                    ) : (
+                                                        <span className="bg-yellow-100 text-yellow-700 px-3 py-1 rounded-full text-xs font-semibold">
+                                                            ⚠ Warning
+                                                        </span>
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div className="mt-6 bg-blue-50 border border-blue-200 rounded-lg p-4">
+                            <div className="flex items-start space-x-2 text-blue-700">
+                                <span className="text-xl">ℹ️</span>
+                                <div>
+                                    <p className="font-semibold">Note:</p>
+                                    <p className="text-sm">Warnings will not block the workflow. You can proceed to the next step.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="flex justify-between">
+                        <button
+                            onClick={onBack}
+                            className="bg-gray-200 text-gray-700 px-8 py-3 rounded-lg font-semibold hover:bg-gray-300 transition"
+                        >
+                            ← Back
+                        </button>
+                        <button
+                            onClick={onNext}
+                            className="gradient-bg text-white px-8 py-3 rounded-lg font-semibold hover:opacity-90 transition"
+                        >
+                            Continue to Rename →
+                        </button>
+                    </div>
+                </div>
+            );
+        }
+
+        // Step 3: Rename Component
+        function Step3Rename({ folderStructure, batchNumber, setBatchNumber, setRenamedStructure, onNext, onBack }) {
+            const [datePrefix] = useState(formatDate());
+            const [previewData, setPreviewData] = useState([]);
+            const [renamed, setRenamed] = useState(false);
+
+            const generatePreview = () => {
+                const preview = folderStructure.map(folder => {
+                    const templateFile = folder.files.find(f => isTemplateFile(f.name));
+                    if (!templateFile) return null;
+                    
+                    const templateName = templateFile.name.replace(/\.(psd|ai|indd)$/i, '');
+                    const finalPrefix = `${datePrefix}_Batch${batchNumber.padStart(2, '0')}`;
+                    const newTemplateName = `${finalPrefix}_${templateName}`;
+                    const newFolderName = newTemplateName;
+                    
+                    return {
+                        originalFolder: folder.name,
+                        finalPrefix,
+                        newTemplateName,
+                        newFolderName,
+                        extension: getFileExtension(templateFile.name)
+                    };
+                }).filter(Boolean);
+                
+                setPreviewData(preview);
+            };
+
+            useEffect(() => {
+                generatePreview();
+            }, [batchNumber]);
+
+            const handleRunRename = () => {
+                const renamed = folderStructure.map((folder, idx) => {
+                    const preview = previewData[idx];
+                    if (!preview) return folder;
+                    
+                    return {
+                        ...folder,
+                        newName: preview.newFolderName,
+                        files: folder.files.map(file => {
+                            if (isTemplateFile(file.name)) {
+                                return {
+                                    ...file,
+                                    newName: `${preview.newTemplateName}.${preview.extension}`
+                                };
+                            }
+                            return file;
+                        })
+                    };
+                });
+                
+                setRenamedStructure(renamed);
+                setRenamed(true);
+            };
+
+            return (
+                <div className="space-y-6">
+                    <div>
+                        <h2 className="text-3xl font-bold text-gray-800 mb-2">Rename Files and Folders</h2>
+                        <p className="text-gray-600">Automatically rename using the format: YYYYMMDD_BatchXX_TemplateName</p>
+                    </div>
+
+                    <div className="bg-white rounded-2xl p-8 soft-shadow">
+                        <div className="mb-8">
+                            <label className="block text-sm font-semibold text-gray-700 mb-2">
+                                Batch Number
+                            </label>
+                            <input
+                                type="number"
+                                min="1"
+                                max="99"
+                                value={batchNumber}
+                                onChange={(e) => setBatchNumber(e.target.value)}
+                                className="w-32 px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-purple-500 focus:outline-none"
+                            />
+                            <p className="text-sm text-gray-500 mt-1">Enter batch number (01-99)</p>
+                        </div>
+
+                        <div className="mb-8 bg-purple-50 border border-purple-200 rounded-lg p-4">
+                            <h4 className="font-semibold text-purple-900 mb-2">Generated Prefix:</h4>
+                            <p className="text-2xl font-bold text-purple-600">
+                                {datePrefix}_Batch{batchNumber.padStart(2, '0')}
+                            </p>
+                        </div>
+
+                        <div className="space-y-4">
+                            <h4 className="font-semibold text-gray-800 text-lg">Live Preview:</h4>
+                            {previewData.map((item, idx) => (
+                                <div key={idx} className="bg-gray-50 rounded-lg p-4 border border-gray-200">
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <div>
+                                            <p className="text-xs text-gray-500 mb-1">Original Folder:</p>
+                                            <p className="font-medium text-gray-700">{item.originalFolder}</p>
+                                        </div>
+                                        <div>
+                                            <p className="text-xs text-gray-500 mb-1">New Folder Name:</p>
+                                            <p className="font-medium text-green-600">{item.newFolderName}</p>
+                                        </div>
+                                        <div className="col-span-2">
+                                            <p className="text-xs text-gray-500 mb-1">New Template Filename:</p>
+                                            <p className="font-medium text-purple-600">{item.newTemplateName}.{item.extension}</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+
+                        <div className="mt-8">
+                            <button
+                                onClick={handleRunRename}
+                                className="gradient-bg text-white px-8 py-3 rounded-lg font-semibold hover:opacity-90 transition w-full"
+                            >
+                                {renamed ? '✓ Rename Applied' : 'Run Rename'}
+                            </button>
+                        </div>
+
+                        {renamed && (
+                            <div className="mt-4 bg-green-50 border border-green-200 rounded-lg p-4">
+                                <div className="flex items-center space-x-2 text-green-700">
+                                    <span className="text-2xl">✓</span>
+                                    <span className="font-semibold">Files and folders renamed successfully!</span>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="flex justify-between">
+                        <button
+                            onClick={onBack}
+                            className="bg-gray-200 text-gray-700 px-8 py-3 rounded-lg font-semibold hover:bg-gray-300 transition"
+                        >
+                            ← Back
+                        </button>
+                        {renamed && (
+                            <button
+                                onClick={onNext}
+                                className="gradient-bg text-white px-8 py-3 rounded-lg font-semibold hover:opacity-90 transition"
+                            >
+                                Continue to Metadata →
+                            </button>
+                        )}
+                    </div>
+                </div>
+            );
+        }
+
+        // Step 4: Metadata Component
+        function Step4Metadata({ renamedStructure, folderStructure, setMetadataItems, onNext, onBack }) {
+            const [currentIndex, setCurrentIndex] = useState(0);
+            const [metadata, setMetadata] = useState([]);
+
+            useEffect(() => {
+                const initial = (renamedStructure.length ? renamedStructure : folderStructure).map(folder => ({
+                    folderName: folder.newName || folder.name,
+                    keywords: '',
+                    templateSize: '',
+                    pages: '',
+                    thumbnailResolution: null,
+                    previewResolution: null,
+                    detectedFiles: folder.files.map(f => f.name)
+                }));
+                setMetadata(initial);
+            }, [renamedStructure, folderStructure]);
+
+            const handleImageLoad = (file, type, idx) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const newMetadata = [...metadata];
+                        if (type === 'thumbnail') {
+                            newMetadata[idx].thumbnailResolution = `${img.width}x${img.height}`;
+                        } else {
+                            newMetadata[idx].previewResolution = `${img.width}x${img.height}`;
+                        }
+                        setMetadata(newMetadata);
+                    };
+                    img.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            };
+
+            const currentFolder = (renamedStructure.length ? renamedStructure : folderStructure)[currentIndex];
+            const currentMeta = metadata[currentIndex] || {};
+
+            useEffect(() => {
+                if (currentFolder) {
+                    const thumbnail = currentFolder.files.find(f => f.name.toLowerCase() === 'thumbnail.jpg');
+                    const preview = currentFolder.files.find(f => f.name.toLowerCase() === 'preview.jpg');
+                    
+                    if (thumbnail && !currentMeta.thumbnailResolution) {
+                        handleImageLoad(thumbnail, 'thumbnail', currentIndex);
+                    }
+                    if (preview && !currentMeta.previewResolution) {
+                        handleImageLoad(preview, 'preview', currentIndex);
+                    }
+                }
+            }, [currentIndex, currentFolder]);
+
+            const updateMetadata = (field, value) => {
+                const newMetadata = [...metadata];
+                newMetadata[currentIndex] = {
+                    ...newMetadata[currentIndex],
+                    [field]: value
+                };
+                setMetadata(newMetadata);
+            };
+
+            const handleNext = () => {
+                if (currentIndex < metadata.length - 1) {
+                    setCurrentIndex(currentIndex + 1);
+                } else {
+                    setMetadataItems(metadata);
+                    onNext();
+                }
+            };
+
+            const keywordCount = currentMeta.keywords ? currentMeta.keywords.split(',').filter(k => k.trim()).length : 0;
+
+            const thumbValid = currentMeta.thumbnailResolution === '2048x1424';
+            const previewValid = currentMeta.previewResolution && parseInt(currentMeta.previewResolution.split('x')[0]) >= 2048;
+
+            return (
+                <div className="space-y-6">
+                    <div>
+                        <h2 className="text-3xl font-bold text-gray-800 mb-2">Metadata Entry and Scanner</h2>
+                        <p className="text-gray-600">
+                            Item {currentIndex + 1} of {metadata.length}: {currentMeta.folderName}
+                        </p>
+                    </div>
+
+                    <div className="bg-white rounded-2xl p-8 soft-shadow">
+                        <div className="mb-6">
+                            <div className="flex justify-between items-center mb-4">
+                                <h3 className="text-lg font-semibold text-gray-800">Image Resolution Detection</h3>
+                                <span className="text-sm text-gray-500">{currentIndex + 1}/{metadata.length}</span>
+                            </div>
+                            
+                            <div className="grid grid-cols-2 gap-4 mb-6">
+                                <div className={`p-4 rounded-lg border-2 ${thumbValid ? 'border-green-300 bg-green-50' : 'border-red-300 bg-red-50'}`}>
+                                    <p className="text-sm font-semibold text-gray-700">Thumbnail.jpg</p>
+                                    <p className="text-lg font-bold mt-1">
+                                        {currentMeta.thumbnailResolution || 'Detecting...'}
+                                    </p>
+                                    <p className="text-xs mt-1 text-gray-600">Required: 2048x1424</p>
+                                    {currentMeta.thumbnailResolution && (
+                                        <p className={`text-xs mt-1 font-semibold ${thumbValid ? 'text-green-600' : 'text-red-600'}`}>
+                                            {thumbValid ? '✓ Valid' : '✗ Invalid size'}
+                                        </p>
+                                    )}
+                                </div>
+                                
+                                <div className={`p-4 rounded-lg border-2 ${previewValid ? 'border-green-300 bg-green-50' : 'border-red-300 bg-red-50'}`}>
+                                    <p className="text-sm font-semibold text-gray-700">Preview.jpg</p>
+                                    <p className="text-lg font-bold mt-1">
+                                        {currentMeta.previewResolution || 'Detecting...'}
+                                    </p>
+                                    <p className="text-xs mt-1 text-gray-600">Required: ≥2048px width</p>
+                                    {currentMeta.previewResolution && (
+                                        <p className={`text-xs mt-1 font-semibold ${previewValid ? 'text-green-600' : 'text-red-600'}`}>
+                                            {previewValid ? '✓ Valid' : '✗ Width too small'}
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="space-y-4">
+                            <div>
+                                <label className="block text-sm font-semibold text-gray-700 mb-2">
+                                    Keywords (comma-separated)
+                                </label>
+                                <textarea
+                                    value={currentMeta.keywords || ''}
+                                    onChange={(e) => updateMetadata('keywords', e.target.value)}
+                                    className="w-full px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-purple-500 focus:outline-none"
+                                    rows="3"
+                                    placeholder="business, corporate, professional, modern..."
+                                />
+                                <p className="text-sm text-gray-500 mt-1">Keywords: {keywordCount}</p>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-sm font-semibold text-gray-700 mb-2">
+                                        Template Size
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={currentMeta.templateSize || ''}
+                                        onChange={(e) => updateMetadata('templateSize', e.target.value)}
+                                        className="w-full px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-purple-500 focus:outline-none"
+                                        placeholder="e.g., A4, Letter, 1920x1080"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-sm font-semibold text-gray-700 mb-2">
+                                        Number of Pages/Options
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={currentMeta.pages || ''}
+                                        onChange={(e) => updateMetadata('pages', e.target.value)}
+                                        className="w-full px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-purple-500 focus:outline-none"
+                                        placeholder="e.g., 12 pages"
+                                    />
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-semibold text-gray-700 mb-2">
+                                    Detected Files in Folder
+                                </label>
+                                <div className="bg-gray-50 rounded-lg p-4 max-h-32 overflow-y-auto">
+                                    <ul className="text-sm text-gray-600 space-y-1">
+                                        {currentMeta.detectedFiles?.map((file, idx) => (
+                                            <li key={idx}>• {file}</li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="flex justify-between">
+                        <button
+                            onClick={currentIndex > 0 ? () => setCurrentIndex(currentIndex - 1) : onBack}
+                            className="bg-gray-200 text-gray-700 px-8 py-3 rounded-lg font-semibold hover:bg-gray-300 transition"
+                        >
+                            ← {currentIndex > 0 ? 'Previous Item' : 'Back'}
+                        </button>
+                        <button
+                            onClick={handleNext}
+                            className="gradient-bg text-white px-8 py-3 rounded-lg font-semibold hover:opacity-90 transition"
+                        >
+                            {currentIndex < metadata.length - 1 ? 'Next Item →' : 'Continue to Validation →'}
+                        </button>
+                    </div>
+                </div>
+            );
+        }
+
+        // Step 5: Validation Component
+        function Step5Validation({ metadataItems, setValidationData, showOnlyErrors, setShowOnlyErrors, onNext, onBack }) {
+            const [data, setData] = useState([]);
+
+            useEffect(() => {
+                const validation = metadataItems.map(item => {
+                    const thumbValid = item.thumbnailResolution === '2048x1424';
+                    const previewValid = item.previewResolution && parseInt(item.previewResolution.split('x')[0]) >= 2048;
+                    const hasKeywords = item.keywords && item.keywords.trim().length > 0;
+                    
+                    const status = thumbValid && previewValid && hasKeywords ? 'Pass' : 'Error';
+                    
+                    return {
+                        filename: item.folderName,
+                        title: item.folderName,
+                        category: 'Business',
+                        keywords: item.keywords,
+                        templateSize: item.templateSize,
+                        colorspace: 'RGB',
+                        pages: item.pages,
+                        disclaimers: '',
+                        status,
+                        errors: []
+                    };
+                });
+                setData(validation);
+                setValidationData(validation);
+            }, [metadataItems]);
+
+            const updateData = (idx, field, value) => {
+                const newData = [...data];
+                newData[idx][field] = value;
+                setData(newData);
+                setValidationData(newData);
+            };
+
+            const filteredData = showOnlyErrors ? data.filter(d => d.status === 'Error') : data;
+
+            const categories = ['Business', 'Creative', 'Education', 'Marketing', 'Social Media', 'Print'];
+            const colorspaces = ['RGB', 'CMYK', 'Grayscale'];
+
+            return (
+                <div className="space-y-6">
+                    <div>
+                        <h2 className="text-3xl font-bold text-gray-800 mb-2">Validation Table</h2>
+                        <p className="text-gray-600">Review and edit metadata for all items</p>
+                    </div>
+
+                    <div className="bg-white rounded-2xl p-8 soft-shadow">
+                        <div className="flex justify-between items-center mb-6">
+                            <h3 className="text-lg font-semibold text-gray-800">
+                                {filteredData.length} items {showOnlyErrors ? 'with errors' : 'total'}
+                            </h3>
+                            <label className="flex items-center space-x-2 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={showOnlyErrors}
+                                    onChange={(e) => setShowOnlyErrors(e.target.checked)}
+                                    className="w-5 h-5 text-purple-600 rounded focus:ring-purple-500"
+                                />
+                                <span className="text-sm font-medium text-gray-700">Show only errors</span>
+                            </label>
+                        </div>
+
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-sm">
+                                <thead className="bg-gray-50">
+                                    <tr>
+                                        <th className="px-4 py-3 text-left font-semibold text-gray-700">Filename</th>
+                                        <th className="px-4 py-3 text-left font-semibold text-gray-700">Title</th>
+                                        <th className="px-4 py-3 text-left font-semibold text-gray-700">Category</th>
+                                        <th className="px-4 py-3 text-left font-semibold text-gray-700">Keywords</th>
+                                        <th className="px-4 py-3 text-left font-semibold text-gray-700">Size</th>
+                                        <th className="px-4 py-3 text-left font-semibold text-gray-700">Colorspace</th>
+                                        <th className="px-4 py-3 text-left font-semibold text-gray-700">Pages</th>
+                                        <th className="px-4 py-3 text-center font-semibold text-gray-700">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-200">
+                                    {filteredData.map((row, idx) => {
+                                        const actualIdx = data.findIndex(d => d.filename === row.filename);
+                                        return (
+                                            <tr key={idx} className="hover:bg-gray-50">
+                                                <td className="px-4 py-3 font-medium text-gray-800">{row.filename}</td>
+                                                <td className="px-4 py-3">
+                                                    <input
+                                                        type="text"
+                                                        value={row.title}
+                                                        onChange={(e) => updateData(actualIdx, 'title', e.target.value)}
+                                                        className="w-full px-2 py-1 border border-gray-300 rounded focus:border-purple-500 focus:outline-none"
+                                                    />
+                                                </td>
+                                                <td className="px-4 py-3">
+                                                    <select
+                                                        value={row.category}
+                                                        onChange={(e) => updateData(actualIdx, 'category', e.target.value)}
+                                                        className="w-full px-2 py-1 border border-gray-300 rounded focus:border-purple-500 focus:outline-none"
+                                                    >
+                                                        {categories.map(cat => (
+                                                            <option key={cat} value={cat}>{cat}</option>
+                                                        ))}
+                                                    </select>
+                                                </td>
+                                                <td className="px-4 py-3">
+                                                    <input
+                                                        type="text"
+                                                        value={row.keywords}
+                                                        onChange={(e) => updateData(actualIdx, 'keywords', e.target.value)}
+                                                        className="w-full px-2 py-1 border border-gray-300 rounded focus:border-purple-500 focus:outline-none"
+                                                    />
+                                                </td>
+                                                <td className="px-4 py-3">
+                                                    <input
+                                                        type="text"
+                                                        value={row.templateSize}
+                                                        onChange={(e) => updateData(actualIdx, 'templateSize', e.target.value)}
+                                                        className="w-full px-2 py-1 border border-gray-300 rounded focus:border-purple-500 focus:outline-none"
+                                                    />
+                                                </td>
+                                                <td className="px-4 py-3">
+                                                    <select
+                                                        value={row.colorspace}
+                                                        onChange={(e) => updateData(actualIdx, 'colorspace', e.target.value)}
+                                                        className="w-full px-2 py-1 border border-gray-300 rounded focus:border-purple-500 focus:outline-none"
+                                                    >
+                                                        {colorspaces.map(cs => (
+                                                            <option key={cs} value={cs}>{cs}</option>
+                                                        ))}
+                                                    </select>
+                                                </td>
+                                                <td className="px-4 py-3">
+                                                    <input
+                                                        type="text"
+                                                        value={row.pages}
+                                                        onChange={(e) => updateData(actualIdx, 'pages', e.target.value)}
+                                                        className="w-full px-2 py-1 border border-gray-300 rounded focus:border-purple-500 focus:outline-none"
+                                                    />
+                                                </td>
+                                                <td className="px-4 py-3 text-center">
+                                                    <span className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                                                        row.status === 'Pass' 
+                                                            ? 'bg-green-100 text-green-700' 
+                                                            : 'bg-red-100 text-red-700'
+                                                    }`}>
+                                                        {row.status}
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div className="flex justify-between">
+                        <button
+                            onClick={onBack}
+                            className="bg-gray-200 text-gray-700 px-8 py-3 rounded-lg font-semibold hover:bg-gray-300 transition"
+                        >
+                            ← Back
+                        </button>
+                        <button
+                            onClick={onNext}
+                            className="gradient-bg text-white px-8 py-3 rounded-lg font-semibold hover:opacity-90 transition"
+                        >
+                            Continue to Export →
+                        </button>
+                    </div>
+                </div>
+            );
+        }
+
+        // Step 6: Export Component
+        function Step6Export({ validationData, renamedStructure, uploadedFiles, onBack }) {
+            const [exporting, setExporting] = useState(false);
+
+            const exportZip = async () => {
+                setExporting(true);
+                const zip = new JSZip();
+
+                // Add renamed files
+                renamedStructure.forEach(folder => {
+                    const folderName = folder.newName || folder.name;
+                    folder.files.forEach(file => {
+                        const fileName = file.newName || file.name;
+                        zip.file(`${folderName}/${fileName}`, file);
+                    });
+                });
+
+                const blob = await zip.generateAsync({ type: 'blob' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `batch_${formatDate()}.zip`;
+                a.click();
+                setExporting(false);
+            };
+
+            const exportCSV = () => {
+                const headers = ['Filename', 'Title', 'Category', 'Keywords', 'Template Size', 'Colorspace', 'Pages', 'Status'];
+                const rows = validationData.map(row => [
+                    row.filename,
+                    row.title,
+                    row.category,
+                    row.keywords,
+                    row.templateSize,
+                    row.colorspace,
+                    row.pages,
+                    row.status
+                ]);
+
+                const csv = [headers, ...rows].map(row => row.join(',')).join('\n');
+                const blob = new Blob([csv], { type: 'text/csv' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `metadata_${formatDate()}.csv`;
+                a.click();
+            };
+
+            const passCount = validationData.filter(d => d.status === 'Pass').length;
+            const errorCount = validationData.filter(d => d.status === 'Error').length;
+
+            return (
+                <div className="space-y-6">
+                    <div>
+                        <h2 className="text-3xl font-bold text-gray-800 mb-2">Export Download</h2>
+                        <p className="text-gray-600">Download your processed batch and metadata</p>
+                    </div>
+
+                    <div className="bg-white rounded-2xl p-8 soft-shadow">
+                        <div className="mb-8">
+                            <h3 className="text-lg font-semibold text-gray-800 mb-4">Batch Summary</h3>
+                            <div className="grid grid-cols-3 gap-4">
+                                <div className="bg-blue-50 rounded-lg p-4 text-center">
+                                    <p className="text-3xl font-bold text-blue-600">{validationData.length}</p>
+                                    <p className="text-sm text-gray-600 mt-1">Total Items</p>
+                                </div>
+                                <div className="bg-green-50 rounded-lg p-4 text-center">
+                                    <p className="text-3xl font-bold text-green-600">{passCount}</p>
+                                    <p className="text-sm text-gray-600 mt-1">Passed</p>
+                                </div>
+                                <div className="bg-red-50 rounded-lg p-4 text-center">
+                                    <p className="text-3xl font-bold text-red-600">{errorCount}</p>
+                                    <p className="text-sm text-gray-600 mt-1">Errors</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="space-y-4">
+                            <div className="border-2 border-purple-200 rounded-lg p-6 hover:bg-purple-50 transition">
+                                <div className="flex items-center justify-between">
+                                    <div>
+                                        <h4 className="text-lg font-semibold text-gray-800 mb-1">
+                                            📦 Download ZIP Archive
+                                        </h4>
+                                        <p className="text-sm text-gray-600">
+                                            Contains all renamed folders and files ready for upload
+                                        </p>
+                                    </div>
+                                    <button
+                                        onClick={exportZip}
+                                        disabled={exporting}
+                                        className="gradient-bg text-white px-8 py-3 rounded-lg font-semibold hover:opacity-90 transition disabled:opacity-50"
+                                    >
+                                        {exporting ? 'Generating...' : 'Download ZIP'}
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div className="border-2 border-purple-200 rounded-lg p-6 hover:bg-purple-50 transition">
+                                <div className="flex items-center justify-between">
+                                    <div>
+                                        <h4 className="text-lg font-semibold text-gray-800 mb-1">
+                                            📊 Download CSV Metadata
+                                        </h4>
+                                        <p className="text-sm text-gray-600">
+                                            Spreadsheet with all metadata and validation results
+                                        </p>
+                                    </div>
+                                    <button
+                                        onClick={exportCSV}
+                                        className="gradient-bg text-white px-8 py-3 rounded-lg font-semibold hover:opacity-90 transition"
+                                    >
+                                        Download CSV
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="mt-8 bg-green-50 border border-green-200 rounded-lg p-6">
+                            <div className="flex items-start space-x-3">
+                                <span className="text-3xl">✨</span>
+                                <div>
+                                    <h4 className="font-semibold text-green-900 mb-2">Batch Processing Complete!</h4>
+                                    <p className="text-sm text-green-700">
+                                        Your templates have been organized, renamed, validated, and are ready for submission.
+                                        Download the files above and upload to your marketplace.
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="flex justify-between">
+                        <button
+                            onClick={onBack}
+                            className="bg-gray-200 text-gray-700 px-8 py-3 rounded-lg font-semibold hover:bg-gray-300 transition"
+                        >
+                            ← Back
+                        </button>
+                        <button
+                            onClick={() => window.location.reload()}
+                            className="bg-purple-600 text-white px-8 py-3 rounded-lg font-semibold hover:bg-purple-700 transition"
+                        >
+                            Start New Batch
+                        </button>
+                    </div>
+                </div>
+            );
+        }
+
+        // Render App
+        ReactDOM.render(<StockAssistant />, document.getElementById('root'));
+    </script>
+</body>
+</html>
